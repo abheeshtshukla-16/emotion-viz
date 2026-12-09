@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Facial Expression Visualizer</title>
+<style>
+  :root { --fg:#1c1c1e; --muted:#6b6b70; --line:#e4e4e7; --accent:#7a3cff; --bg:#fafafa; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,sans-serif; color:var(--fg); background:var(--bg); }
+  main { max-width:980px; margin:0 auto; padding:40px 20px 60px; }
+  h1 { font-size:24px; margin:0 0 4px; }
+  p.sub { margin:0 0 24px; color:var(--muted); }
+  form { display:flex; gap:12px; background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px; }
+  input[type=file] { flex:1; padding:9px; border:1px solid var(--line); border-radius:8px; font:inherit; }
+  button { padding:0 22px; border:0; border-radius:8px; background:var(--accent); color:#fff; font:600 15px inherit; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:wait; }
+  #err { color:#c0262d; min-height:1.4em; margin:12px 0 0; }
+  #out { display:none; margin-top:20px; }
+  .imgs { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+  .imgs figure { margin:0; }
+  .imgs img { width:100%; border-radius:10px; border:1px solid var(--line); background:#fff; }
+  figcaption { color:var(--muted); font-size:13px; margin-top:4px; }
+  .face { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-top:16px; }
+  .face h3 { margin:0 0 2px; font-size:17px; }
+  .face .hint { color:var(--accent); font-weight:600; margin-bottom:10px; }
+  .cues { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+  .cue { border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .cue b { display:block; font-size:18px; } .cue span { color:var(--muted); font-size:12px; }
+  .legend { font-size:13px; color:var(--muted); margin-top:14px; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin:0 4px 0 10px; vertical-align:middle; }
+  .note { color:var(--muted); font-size:13px; margin-top:16px; }
+  @media (max-width:700px){ .imgs{grid-template-columns:1fr;} form{flex-direction:column;} button{padding:11px;} }
+</style>
+</head>
+<body>
+<main>
+  <h1>Facial Expression Visualizer</h1>
+  <p class="sub">Upload a face photo. We detect the face, segment skin, locate eyes / brows / mouth and visualize where expression activity is.</p>
+
+  <form id="f">
+    <input type="file" name="image" accept="image/*" required>
+    <button id="go">Analyze</button>
+  </form>
+  <p id="err"></p>
+
+  <section id="out">
+    <div class="imgs">
+      <figure><img id="ann"><figcaption>Detected regions</figcaption></figure>
+      <figure><img id="heat"><figcaption>Expression activity heatmap (edge energy)</figcaption></figure>
+      <figure><img id="skin"><figcaption>Skin segmentation (YCrCb)</figcaption></figure>
+    </div>
+    <p class="legend">
+      <i style="background:#0f0"></i>face <i style="background:#0ff"></i>eyes
+      <i style="background:#fe0"></i>brows <i style="background:#f0f"></i>mouth
+    </p>
+    <div id="faces"></div>
+    <p class="note">The hint is a simple rule over the cues above, not a trained emotion classifier — reliable emotion recognition needs an ML model. Works best on a frontal, well-lit face.</p>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+$('#f').addEventListener('submit', async e => {
+  e.preventDefault(); $('#err').textContent = '';
+  const btn = $('#go'); btn.disabled = true; btn.textContent = 'Analyzing…';
+  try {
+    const r = await fetch('/api/analyze', { method:'POST', body:new FormData(e.target) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Something went wrong.');
+    $('#ann').src = d.annotated; $('#heat').src = d.heatmap; $('#skin').src = d.skin;
+    const cue = (v, l) => `<div class="cue"><b>${v}</b><span>${l}</span></div>`;
+    $('#faces').innerHTML = d.faces.map(f => `
+      <div class="face"><h3>Face #${f.face}</h3><div class="hint">${f.hint}</div>
+      <div class="cues">
+        ${cue(f.cues.eyes_detected + ' / 2', 'eyes detected')}
+        ${cue(f.cues.mouth_open_score, 'mouth-open score')}
+        ${cue(f.cues.teeth_visible_pct + '%', 'teeth visible (vs. own skin)')}
+        ${cue(f.cues.brow_activity, 'brow activity (×baseline)')}
+      </div></div>`).join('');
+    $('#out').style.display = 'block';
+  } catch (err) { $('#err').textContent = err.message; $('#out').style.display = 'none'; }
+  finally { btn.disabled = false; btn.textContent = 'Analyze'; }
+});
+</script>
+</body>
+</html>
